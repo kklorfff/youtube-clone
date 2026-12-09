@@ -36,6 +36,8 @@ function App() {
 
   const [comments, setComments] = useState([]);
   const [commentInput, setCommentInput] = useState("");
+  const [commentLoading, setCommentLoading] = useState(false);
+  const [commentError, setCommentError] = useState("");
   const [liked, setLiked] = useState(false);
   const [likeCount, setLikeCount] = useState(0);
   const [likeLoading, setLikeLoading] = useState(false);
@@ -179,6 +181,7 @@ function App() {
     return matchesCategory && matchesSearch;
   });
 
+
   // Load likes when opening a video
   useEffect(() => {
     if (!selectedVideo?.dbId) {
@@ -221,6 +224,39 @@ function App() {
 
     loadLikes();
   }, [selectedVideo]);
+
+  // Load comments when opening a video
+  useEffect(() => {
+    if (!selectedVideo?.dbId) {
+      setComments([]);
+      setCommentError("");
+      return;
+    }
+
+    const loadComments = async () => {
+      try {
+        setCommentError("");
+
+        const response = await fetch(
+          `http://localhost:3000/api/comments/${selectedVideo.dbId}`
+        );
+
+        const data = await response.json();
+
+        if (!response.ok) {
+          throw new Error(data.message || "Failed to load comments");
+        }
+
+        setComments(data);
+      } catch (error) {
+        console.error("Load comments error:", error);
+        setCommentError("Could not load comments.");
+      }
+    };
+
+    loadComments();
+  }, [selectedVideo]);
+
 
 
   // Toggle like
@@ -265,11 +301,53 @@ function App() {
   };
 
   // Comments
-  const addComment = () => {
-    if (!commentInput.trim()) return;
+  const addComment = async () => {
+    if (!commentInput.trim() || commentLoading) return;
 
-    setComments([...comments, commentInput.trim()]);
-    setCommentInput("");
+    const token = localStorage.getItem("token");
+
+    if (!token) {
+      openAuth("login");
+      return;
+    }
+
+    if (!selectedVideo?.dbId) return;
+
+    setCommentLoading(true);
+    setCommentError("");
+
+    try {
+      const response = await fetch(
+        `http://localhost:3000/api/comments/${selectedVideo.dbId}`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`
+          },
+          body: JSON.stringify({
+            content: commentInput.trim()
+          })
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || "Failed to add comment");
+      }
+
+      setComments((prev) => [
+        { ...data, username: user.username },
+        ...prev
+      ]);
+
+      setCommentInput("");
+    } catch (error) {
+      setCommentError(error.message);
+    } finally {
+      setCommentLoading(false);
+    }
   };
 
   const getInitial = (name) =>
@@ -515,13 +593,23 @@ function App() {
                 </button>
               </div>
 
-              {comments.map((comment, index) => (
-                <div className="comment" key={index}>
+              {commentError && (
+                <p className="auth-error">{commentError}</p>
+              )}
+
+              {comments.map((comment) => (
+                <div className="comment" key={comment.id}>
                   <div className="channel-avatar">
-                    {user ? getInitial(user.username) : "K"}
+                    {getInitial(comment.username)}
                   </div>
 
-                  <p>{comment}</p>
+                  <div>
+                    <strong>{comment.username}</strong>
+                    <p>{comment.content}</p>
+                    <small>
+                      {new Date(comment.created_at).toLocaleString()}
+                    </small>
+                  </div>
                 </div>
               ))}
 
