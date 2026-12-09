@@ -4,6 +4,7 @@ const cors = require("cors");
 const authRoutes = require("./routes/auth");
 const likesRoutes = require("./routes/likes");
 const commentsRoutes = require("./routes/comments");
+const subscriptionsRoutes = require("./routes/subscriptions");
 require("dotenv").config();
 
 const app = express();
@@ -15,6 +16,7 @@ app.use(express.json());
 app.use("/api/auth", authRoutes);
 app.use("/api/likes", likesRoutes);
 app.use("/api/comments", commentsRoutes);
+app.use("/api/subscriptions", subscriptionsRoutes);
 
 app.get("/", (req, res) => {
     res.json({

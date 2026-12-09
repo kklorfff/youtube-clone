@@ -4,10 +4,18 @@ import "./App.css";
 
 const API_URL = "http://localhost:3000/api/auth";
 const LIKES_API_URL = "http://localhost:3000/api/likes";
+const COMMENTS_API_URL = "http://localhost:3000/api/comments";
+const SUBSCRIPTIONS_API_URL = "http://localhost:3000/api/subscriptions";
 
 const videos = [
-  { id: "jfKfPfyJRdk", title: "lofi hip hop radio 📚 beats to relax / study to", channel: "Lofi Girl", views: "45K watching", time: "LIVE", category: "Music" },
-
+  {
+    id: "jfKfPfyJRdk",
+    title: "lofi hip hop radio 📚 beats to relax / study to",
+    channel: "Lofi Girl",
+    views: "45K watching",
+    time: "LIVE",
+    category: "Music"
+  },
   {
     id: "dQw4w9WgXcQ",
     dbId: 1,
@@ -17,16 +25,49 @@ const videos = [
     time: "16 years ago",
     category: "Music"
   },
-
-  { id: "M7lc1UVf-VE", title: "Getting Started with the YouTube Data API", channel: "Google for Developers", views: "120K views", time: "2 years ago", category: "Technology" },
-  { id: "aqz-KE-bpKQ", title: "Big Buck Bunny - Official Full Movie", channel: "Blender", views: "15M views", time: "10 years ago", category: "Entertainment" },
-  { id: "ScMzIvxBSi4", title: "Relaxing nature and beautiful landscapes", channel: "Nature World", views: "850K views", time: "1 year ago", category: "Nature" },
-  { id: "ysz5S6PUM-U", title: "Beautiful cinematic video", channel: "Creative Studio", views: "320K views", time: "8 months ago", category: "Entertainment" }
+  {
+    id: "M7lc1UVf-VE",
+    title: "Getting Started with the YouTube Data API",
+    channel: "Google for Developers",
+    views: "120K views",
+    time: "2 years ago",
+    category: "Technology"
+  },
+  {
+    id: "aqz-KE-bpKQ",
+    title: "Big Buck Bunny - Official Full Movie",
+    channel: "Blender",
+    views: "15M views",
+    time: "10 years ago",
+    category: "Entertainment"
+  },
+  {
+    id: "ScMzIvxBSi4",
+    title: "Relaxing nature and beautiful landscapes",
+    channel: "Nature World",
+    views: "850K views",
+    time: "1 year ago",
+    category: "Nature"
+  },
+  {
+    id: "ysz5S6PUM-U",
+    title: "Beautiful cinematic video",
+    channel: "Creative Studio",
+    views: "320K views",
+    time: "8 months ago",
+    category: "Entertainment"
+  }
 ];
 
 const categories = [
-  "All", "Music", "Gaming", "Technology",
-  "Entertainment", "Nature", "News", "Sports"
+  "All",
+  "Music",
+  "Gaming",
+  "Technology",
+  "Entertainment",
+  "Nature",
+  "News",
+  "Sports"
 ];
 
 function App() {
@@ -38,9 +79,15 @@ function App() {
   const [commentInput, setCommentInput] = useState("");
   const [commentLoading, setCommentLoading] = useState(false);
   const [commentError, setCommentError] = useState("");
+
   const [liked, setLiked] = useState(false);
   const [likeCount, setLikeCount] = useState(0);
   const [likeLoading, setLikeLoading] = useState(false);
+
+  // Subscription
+  const [subscribed, setSubscribed] = useState(false);
+  const [subscriberCount, setSubscriberCount] = useState(0);
+  const [subscriptionLoading, setSubscriptionLoading] = useState(false);
 
   // Authentication
   const [user, setUser] = useState(null);
@@ -142,7 +189,6 @@ function App() {
       setPassword("");
       setAuthError("");
       setAuthMessage("");
-
     } catch (error) {
       setAuthError(error.message);
     } finally {
@@ -158,6 +204,9 @@ function App() {
     setShowUserMenu(false);
     setSelectedVideo(null);
     setLiked(false);
+    setLikeCount(0);
+    setSubscribed(false);
+    setSubscriberCount(0);
   };
 
   // Open authentication modal
@@ -181,24 +230,23 @@ function App() {
     return matchesCategory && matchesSearch;
   });
 
-
   // Load likes when opening a video
   useEffect(() => {
-    if (!selectedVideo?.dbId) {
-      setLiked(false);
-      setLikeCount(0);
-      return;
-    }
-
-    const token = localStorage.getItem("token");
-
-    if (!token) {
-      setLiked(false);
-      setLikeCount(0);
-      return;
-    }
-
     const loadLikes = async () => {
+      if (!selectedVideo?.dbId) {
+        setLiked(false);
+        setLikeCount(0);
+        return;
+      }
+
+      const token = localStorage.getItem("token");
+
+      if (!token) {
+        setLiked(false);
+        setLikeCount(0);
+        return;
+      }
+
       try {
         const response = await fetch(
           `${LIKES_API_URL}/${selectedVideo.dbId}`,
@@ -223,22 +271,22 @@ function App() {
     };
 
     loadLikes();
-  }, [selectedVideo]);
+  }, [selectedVideo, user]);
 
   // Load comments when opening a video
   useEffect(() => {
-    if (!selectedVideo?.dbId) {
-      setComments([]);
-      setCommentError("");
-      return;
-    }
-
     const loadComments = async () => {
+      if (!selectedVideo?.dbId) {
+        setComments([]);
+        setCommentError("");
+        return;
+      }
+
       try {
         setCommentError("");
 
         const response = await fetch(
-          `http://localhost:3000/api/comments/${selectedVideo.dbId}`
+          `${COMMENTS_API_URL}/${selectedVideo.dbId}`
         );
 
         const data = await response.json();
@@ -257,7 +305,42 @@ function App() {
     loadComments();
   }, [selectedVideo]);
 
+  // Load subscription status when opening a video
+  useEffect(() => {
+    const fetchSubscription = async () => {
+      if (!selectedVideo || !user) {
+        setSubscribed(false);
+        setSubscriberCount(0);
+        return;
+      }
 
+      const token = localStorage.getItem("token");
+
+      try {
+        const response = await fetch(
+          `${SUBSCRIPTIONS_API_URL}/${encodeURIComponent(selectedVideo.channel)}`,
+          {
+            headers: {
+              Authorization: `Bearer ${token}`
+            }
+          }
+        );
+
+        const data = await response.json();
+
+        if (!response.ok) {
+          throw new Error(data.message || "Failed to load subscription");
+        }
+
+        setSubscribed(data.subscribed);
+        setSubscriberCount(data.count);
+      } catch (error) {
+        console.error("Subscription error:", error);
+      }
+    };
+
+    fetchSubscription();
+  }, [selectedVideo, user]);
 
   // Toggle like
   const handleLike = async () => {
@@ -300,7 +383,48 @@ function App() {
     }
   };
 
-  // Comments
+  // Toggle subscription
+  const handleSubscription = async () => {
+    const token = localStorage.getItem("token");
+
+    if (!token) {
+      openAuth("login");
+      return;
+    }
+
+    if (!selectedVideo || subscriptionLoading) return;
+
+    setSubscriptionLoading(true);
+
+    try {
+      const response = await fetch(
+        `${SUBSCRIPTIONS_API_URL}/${encodeURIComponent(selectedVideo.channel)}`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${token}`
+          }
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || "Subscription failed");
+      }
+
+      setSubscribed(data.subscribed);
+      setSubscriberCount((prev) =>
+        data.subscribed ? prev + 1 : Math.max(0, prev - 1)
+      );
+    } catch (error) {
+      console.error("Subscription error:", error);
+    } finally {
+      setSubscriptionLoading(false);
+    }
+  };
+
+  // Add comment
   const addComment = async () => {
     if (!commentInput.trim() || commentLoading) return;
 
@@ -318,7 +442,7 @@ function App() {
 
     try {
       const response = await fetch(
-        `http://localhost:3000/api/comments/${selectedVideo.dbId}`,
+        `${COMMENTS_API_URL}/${selectedVideo.dbId}`,
         {
           method: "POST",
           headers: {
@@ -542,9 +666,21 @@ function App() {
                 <span>Channel</span>
               </div>
 
-              <button className="subscribe">
-                Subscribe
+              <button
+                className="subscribe"
+                onClick={handleSubscription}
+                disabled={subscriptionLoading}
+              >
+                {subscriptionLoading
+                  ? "Loading..."
+                  : subscribed
+                    ? "Subscribed"
+                    : "Subscribe"}
               </button>
+
+              <span className="subscriber-count">
+                {subscriberCount} subscribers
+              </span>
 
               <button
                 className={liked ? "liked" : "like"}
@@ -588,8 +724,11 @@ function App() {
                   onChange={(e) => setCommentInput(e.target.value)}
                 />
 
-                <button onClick={addComment}>
-                  Comment
+                <button
+                  onClick={addComment}
+                  disabled={commentLoading}
+                >
+                  {commentLoading ? "Posting..." : "Comment"}
                 </button>
               </div>
 
