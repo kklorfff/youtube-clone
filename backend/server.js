@@ -2,6 +2,7 @@ const pool = require("./db");
 const express = require("express");
 const cors = require("cors");
 const authRoutes = require("./routes/auth");
+const likesRoutes = require("./routes/likes");
 require("dotenv").config();
 
 const app = express();
@@ -11,6 +12,7 @@ const PORT = process.env.PORT || 3000;
 app.use(cors());
 app.use(express.json());
 app.use("/api/auth", authRoutes);
+app.use("/api/likes", likesRoutes);
 
 app.get("/", (req, res) => {
     res.json({
