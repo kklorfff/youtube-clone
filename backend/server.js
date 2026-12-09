@@ -5,6 +5,7 @@ const authRoutes = require("./routes/auth");
 const likesRoutes = require("./routes/likes");
 const commentsRoutes = require("./routes/comments");
 const subscriptionsRoutes = require("./routes/subscriptions");
+const videosRoutes = require("./routes/videos");
 require("dotenv").config();
 
 const app = express();
@@ -17,6 +18,7 @@ app.use("/api/auth", authRoutes);
 app.use("/api/likes", likesRoutes);
 app.use("/api/comments", commentsRoutes);
 app.use("/api/subscriptions", subscriptionsRoutes);
+app.use("/api/videos", videosRoutes);
 
 app.get("/", (req, res) => {
     res.json({

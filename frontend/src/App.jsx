@@ -6,58 +6,30 @@ const API_URL = "http://localhost:3000/api/auth";
 const LIKES_API_URL = "http://localhost:3000/api/likes";
 const COMMENTS_API_URL = "http://localhost:3000/api/comments";
 const SUBSCRIPTIONS_API_URL = "http://localhost:3000/api/subscriptions";
+const VIDEOS_API_URL = "http://localhost:3000/api/videos";
 
-const videos = [
-  {
-    id: "jfKfPfyJRdk",
-    title: "lofi hip hop radio 📚 beats to relax / study to",
-    channel: "Lofi Girl",
-    views: "45K watching",
-    time: "LIVE",
-    category: "Music"
-  },
-  {
-    id: "dQw4w9WgXcQ",
-    dbId: 1,
-    title: "Rick Astley - Never Gonna Give You Up",
-    channel: "Rick Astley",
-    views: "1.6B views",
-    time: "16 years ago",
-    category: "Music"
-  },
-  {
-    id: "M7lc1UVf-VE",
-    title: "Getting Started with the YouTube Data API",
-    channel: "Google for Developers",
-    views: "120K views",
-    time: "2 years ago",
-    category: "Technology"
-  },
-  {
-    id: "aqz-KE-bpKQ",
-    title: "Big Buck Bunny - Official Full Movie",
-    channel: "Blender",
-    views: "15M views",
-    time: "10 years ago",
-    category: "Entertainment"
-  },
-  {
-    id: "ScMzIvxBSi4",
-    title: "Relaxing nature and beautiful landscapes",
-    channel: "Nature World",
-    views: "850K views",
-    time: "1 year ago",
-    category: "Nature"
-  },
-  {
-    id: "ysz5S6PUM-U",
-    title: "Beautiful cinematic video",
-    channel: "Creative Studio",
-    views: "320K views",
-    time: "8 months ago",
-    category: "Entertainment"
+function extractYoutubeId(url) {
+  if (!url) return "";
+
+  try {
+    const parsedUrl = new URL(url);
+
+    if (parsedUrl.hostname.includes("youtu.be")) {
+      return parsedUrl.pathname.slice(1).split("/")[0];
+    }
+
+    if (parsedUrl.searchParams.get("v")) {
+      return parsedUrl.searchParams.get("v");
+    }
+
+    const embedMatch = parsedUrl.pathname.match(/\/(?:embed|shorts)\/([^/?]+)/);
+    if (embedMatch) return embedMatch[1];
+  } catch (error) {
+    return url;
   }
-];
+
+  return url;
+}
 
 const categories = [
   "All",
@@ -74,6 +46,16 @@ function App() {
   const [activeCategory, setActiveCategory] = useState("All");
   const [search, setSearch] = useState("");
   const [selectedVideo, setSelectedVideo] = useState(null);
+  const [videos, setVideos] = useState([]);
+  const [videosLoading, setVideosLoading] = useState(true);
+  const [videosError, setVideosError] = useState("");
+  const [showCreateModal, setShowCreateModal] = useState(false);
+  const [createTitle, setCreateTitle] = useState("");
+  const [createDescription, setCreateDescription] = useState("");
+  const [createVideoUrl, setCreateVideoUrl] = useState("");
+  const [createThumbnailUrl, setCreateThumbnailUrl] = useState("");
+  const [createError, setCreateError] = useState("");
+  const [createLoading, setCreateLoading] = useState(false);
 
   const [comments, setComments] = useState([]);
   const [commentInput, setCommentInput] = useState("");
@@ -102,6 +84,124 @@ function App() {
   const [authError, setAuthError] = useState("");
   const [authMessage, setAuthMessage] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // Load videos from PostgreSQL. Search is handled by the backend API.
+  useEffect(() => {
+    const controller = new AbortController();
+
+    const loadVideos = async () => {
+      try {
+        setVideosLoading(true);
+        setVideosError("");
+
+        const query = new URLSearchParams();
+        if (search.trim()) query.set("search", search.trim());
+
+        const response = await fetch(
+          `${VIDEOS_API_URL}?${query.toString()}`,
+          { signal: controller.signal }
+        );
+        const data = await response.json();
+
+        if (!response.ok) {
+          throw new Error(data.message || "Failed to load videos");
+        }
+
+        const formattedVideos = data.map((video) => ({
+          id: extractYoutubeId(video.video_url),
+          dbId: video.id,
+          title: video.title,
+          description: video.description || "",
+          channel: video.channel || "Unknown channel",
+          thumbnail: video.thumbnail_url || "",
+          views: "New video",
+          time: video.created_at
+            ? new Date(video.created_at).toLocaleDateString()
+            : "Recently",
+          category: "All"
+        }));
+
+        setVideos(formattedVideos);
+      } catch (error) {
+        if (error.name !== "AbortError") {
+          console.error("Load videos error:", error);
+          setVideosError(error.message || "Could not load videos");
+        }
+      } finally {
+        if (!controller.signal.aborted) setVideosLoading(false);
+      }
+    };
+
+    loadVideos();
+    return () => controller.abort();
+  }, [search]);
+
+  // Create a video and save it in PostgreSQL
+  const handleCreateVideo = async (e) => {
+    e.preventDefault();
+    const token = localStorage.getItem("token");
+
+    if (!token) {
+      setShowCreateModal(false);
+      openAuth("login");
+      return;
+    }
+
+    const youtubeId = extractYoutubeId(createVideoUrl.trim());
+    if (!youtubeId || !createTitle.trim()) {
+      setCreateError("Enter a video title and a valid YouTube URL.");
+      return;
+    }
+
+    setCreateLoading(true);
+    setCreateError("");
+
+    try {
+      const response = await fetch(VIDEOS_API_URL, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({
+          title: createTitle.trim(),
+          description: createDescription.trim(),
+          video_url: createVideoUrl.trim(),
+          thumbnail_url: createThumbnailUrl.trim() || `https://img.youtube.com/vi/${youtubeId}/hqdefault.jpg`
+        })
+      });
+
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.message || "Could not publish video");
+
+      const created = data.video;
+      const newVideo = {
+        id: extractYoutubeId(created.video_url),
+        dbId: created.id,
+        title: created.title,
+        description: created.description || "",
+        channel: user?.username || "My channel",
+        thumbnail: created.thumbnail_url || `https://img.youtube.com/vi/${youtubeId}/hqdefault.jpg`,
+        views: "New video",
+        time: created.created_at ? new Date(created.created_at).toLocaleDateString() : "Recently",
+        category: "All"
+      };
+
+      setVideos((current) => [newVideo, ...current]);
+      setSearch("");
+      setActiveCategory("All");
+      setSelectedVideo(null);
+      setShowCreateModal(false);
+      setCreateTitle("");
+      setCreateDescription("");
+      setCreateVideoUrl("");
+      setCreateThumbnailUrl("");
+    } catch (error) {
+      setCreateError(error.message || "Could not publish video");
+    } finally {
+      setCreateLoading(false);
+    }
+  };
 
   // Restore login session
   useEffect(() => {
@@ -218,17 +318,9 @@ function App() {
     setShowUserMenu(false);
   };
 
-  const filteredVideos = videos.filter((video) => {
-    const matchesCategory =
-      activeCategory === "All" ||
-      video.category === activeCategory;
-
-    const matchesSearch =
-      video.title.toLowerCase().includes(search.toLowerCase()) ||
-      video.channel.toLowerCase().includes(search.toLowerCase());
-
-    return matchesCategory && matchesSearch;
-  });
+  const filteredVideos = videos.filter((video) =>
+    activeCategory === "All" || video.category === activeCategory
+  );
 
   // Load likes when opening a video
   useEffect(() => {
@@ -506,7 +598,14 @@ function App() {
         </div>
 
         <div className="header-actions">
-          <button>＋ Create</button>
+          <button onClick={() => {
+            if (!user) {
+              openAuth("login");
+            } else {
+              setCreateError("");
+              setShowCreateModal(true);
+            }
+          }}>＋ Create</button>
           <button>🔔</button>
 
           {user ? (
@@ -597,6 +696,12 @@ function App() {
 
             <section className="video-grid">
 
+              {videosLoading && <p>Loading videos...</p>}
+              {videosError && <p className="auth-error">{videosError}</p>}
+              {!videosLoading && !videosError && filteredVideos.length === 0 && (
+                <p>No videos found.</p>
+              )}
+
               {filteredVideos.map((video) => (
                 <article
                   className="video-card"
@@ -608,7 +713,7 @@ function App() {
                 >
                   <div className="thumbnail">
                     <img
-                      src={`https://i.ytimg.com/vi/${video.id}/hqdefault.jpg`}
+                      src={video.thumbnail || `https://i.ytimg.com/vi/${video.id}/hqdefault.jpg`}
                       alt={video.title}
                     />
 
@@ -710,7 +815,7 @@ function App() {
                 {selectedVideo.views} · {selectedVideo.time}
               </strong>
 
-              <p>Welcome to this video! Enjoy watching.</p>
+              <p>{selectedVideo.description || "No description provided."}</p>
             </div>
 
             <section className="comments">
@@ -770,7 +875,7 @@ function App() {
                   }}
                 >
                   <img
-                    src={`https://i.ytimg.com/vi/${video.id}/mqdefault.jpg`}
+                    src={video.thumbnail || `https://i.ytimg.com/vi/${video.id}/mqdefault.jpg`}
                     alt={video.title}
                   />
 
@@ -784,6 +889,50 @@ function App() {
 
           </aside>
         </main>
+      )}
+
+      {/* CREATE VIDEO MODAL */}
+      {showCreateModal && (
+        <div className="auth-overlay" onClick={() => setShowCreateModal(false)}>
+          <div className="auth-modal" onClick={(e) => e.stopPropagation()}>
+            <button className="auth-close" onClick={() => setShowCreateModal(false)}>×</button>
+            <h2>Upload a video</h2>
+            <p className="auth-subtitle">Add a YouTube video to your channel.</p>
+            <form onSubmit={handleCreateVideo}>
+              <input
+                type="text"
+                placeholder="Video title"
+                value={createTitle}
+                onChange={(e) => setCreateTitle(e.target.value)}
+                maxLength={150}
+                required
+              />
+              <textarea
+                placeholder="Description"
+                value={createDescription}
+                onChange={(e) => setCreateDescription(e.target.value)}
+                rows={4}
+              />
+              <input
+                type="url"
+                placeholder="YouTube video URL (https://www.youtube.com/watch?v=...)"
+                value={createVideoUrl}
+                onChange={(e) => setCreateVideoUrl(e.target.value)}
+                required
+              />
+              <input
+                type="url"
+                placeholder="Thumbnail URL (optional)"
+                value={createThumbnailUrl}
+                onChange={(e) => setCreateThumbnailUrl(e.target.value)}
+              />
+              {createError && <div className="auth-error">{createError}</div>}
+              <button className="auth-submit" type="submit" disabled={createLoading}>
+                {createLoading ? "Publishing..." : "Publish video"}
+              </button>
+            </form>
+          </div>
+        </div>
       )}
 
       {/* AUTHENTICATION MODAL */}
